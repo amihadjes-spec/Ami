@@ -177,7 +177,20 @@ async function fetchChatsToScan() {
     const id = chatIdOf(c);
     if (id && c.name) nameById.set(id, c.name);
   }
-  return storeIds.map((id) => ({ id, name: nameById.get(id) || null }));
+  const result = storeIds.map((id) => ({ id, name: nameById.get(id) || null }));
+  // Coverage fix (2026-12-02): the NOWEB store file is a frozen snapshot while
+  // WEBJS is the active engine, so chats created after it stopped updating
+  // were never scanned. Add every overview chat missing from the store list,
+  // flagged _overviewOnly with its lastMessage timestamp so main() scans it
+  // only when it has something newer than its watermark (cheap pre-filter).
+  const known = new Set(storeIds);
+  for (const c of overviewChats) {
+    const id = chatIdOf(c);
+    if (!id || known.has(id)) continue;
+    const lastTs = c.lastMessage && typeof c.lastMessage.timestamp === 'number' ? c.lastMessage.timestamp : 0;
+    result.push({ id, name: c.name || null, _overviewOnly: true, _lastTs: lastTs });
+  }
+  return result;
 }
 
 async function fetchChatMessagesSince(chatId, gte) {
@@ -254,6 +267,7 @@ async function main() {
     const chatName = chat.name || chatId;
     const watermark = watermarks[chatId];
     const gte = watermark ? watermark + 1 : now - BACKFILL_SECONDS;
+    if (chat._overviewOnly && !(chat._lastTs > (watermark || now - BACKFILL_SECONDS))) continue;
 
     let messages, cappedOut;
     try {
