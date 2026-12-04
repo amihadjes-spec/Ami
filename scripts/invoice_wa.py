@@ -3,6 +3,7 @@
 Usage: invoice_wa.py notify | process-replies | send-text "TEXT"
 """
 import sys, json, base64, time, re, mimetypes
+from urllib.parse import quote
 from invoice_common import *
 import invoice_decide as D
 
@@ -51,6 +52,12 @@ def money(a, cur):
     return D.fmt(a) + (' ש"ח' if cur == 'ILS' else ' ' + str(cur))
 
 
+def mail_link(message_id):
+    if not message_id:
+        return None
+    return 'https://mail.google.com/mail/u/0/#search/rfc822msgid%3A' + quote(message_id.strip().strip('<>'), safe='')
+
+
 def notify():
     rep = load(REPORT, {}) or {}
     st = get_state()
@@ -70,8 +77,12 @@ def notify():
     lines = []
     if rep.get('filed'):
         lines.append(f"חשבוניות שתויקו ({len(rep['filed'])}), ללא שינוי מהותי:")
+        mids = {h.get('item_id'): h.get('message_id') for h in load(HIST, []) if h.get('source') == 'email'}
         for f in rep['filed']:
             lines.append(f"- {f['supplier']} | {f['doc_date']} | {money(f['amount'], f['currency'])}" + (f" | מס' {f['doc_no']}" if f.get('doc_no') else ''))
+            link = mail_link(mids.get(f.get('item')))
+            if link:
+                lines.append(link)
     dups = [x for x in rep.get('duplicate', [])]
     if dups:
         lines.append(f"כפילויות שדולגו ({len(dups)}):")
@@ -91,6 +102,9 @@ def notify():
             cap.append(f"להשוואה: {money(ref['amount'], r['currency'])} ({ref.get('label', 'קודמת')})")
         cap.append('סיבה: ' + '; '.join(r['reasons']))
         cap.append(f"מקור: {'וואטסאפ' if r.get('source') == 'whatsapp' else 'מייל'}" + (f" - {r['subject']}" if r.get('subject') else ''))
+        link = mail_link(((st['pending'].get(str(r['code'])) or {}).get('meta') or {}).get('message_id'))
+        if link:
+            cap.append('קישור: ' + link)
         cap.append('השב (Reply) על ההודעה: כן לאישור ותיוק, לא לדחייה. או כתוב: אשר %s / דחה %s' % (r['code'], r['code']))
         send_file(st, (r.get('files') or [''])[0], '\n'.join(cap), r['code']) if r.get('files') else send_text(st, '\n'.join(cap), r['code'])
     # reminder for old pending items
@@ -139,6 +153,9 @@ def process_replies():
         if mm:
             code = mm.group(2)
             action = 'approve' if mm.group(1) in ('אשר', 'כן', 'מאשר') else 'reject'
+        if not code and not rid and action and len(st['pending']) == 1:
+            # standalone yes/no (not a Reply to another message) with exactly one pending item
+            code = next(iter(st['pending']))
         if not code:
             continue
         if action:
