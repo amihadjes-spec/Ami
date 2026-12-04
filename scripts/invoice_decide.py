@@ -69,12 +69,15 @@ def evaluate(ex, hist, S):
         return 'review', ['לא הצלחתי לחלץ ספק, סכום או תאריך בוודאות'], None
     if ex['doc_type'] == 'credit' or ex['amount'] < 0:
         reasons.append('זיכוי או סכום שלילי')
-    if ex['amount'] > S['high_amount']:
+    if ex['amount'] > S['high_amount'] and ex['supplier'] not in set(supplier_map().get('high_amount_exempt', [])):
         reasons.append(f"סכום גבוה מעל {S['high_amount']}")
     ser, allrecs = series(hist, ex)
     ser = sorted(ser, key=lambda h: h['doc_date'])
     if not allrecs:
-        reasons.append('ספק חדש, אין חשבוניות קודמות להשוואה')
+        if any(h.get('status') == 'filed' and h['supplier'] == ex['supplier'] for h in hist):
+            reasons.append('ספק קיים, אבל בהיסטוריה אין חשבוניות עם סכום להשוואה')
+        else:
+            reasons.append('ספק חדש, אין חשבוניות קודמות להשוואה')
     elif ex['account_ref'] and not ser:
         reasons.append(f"מזהה חשבון חדש אצל ספק קיים: {ex['account_ref']}")
     elif ser:

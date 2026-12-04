@@ -7,7 +7,7 @@ No material change: filed in the right folder and reported. Material change, new
 ## Architecture (the LLM only extracts; everything else is deterministic code)
 Data lives outside git in /home/ami/invoices (inbox, pending, filed, rejected, failed, state).
 Wrapper: /home/ami/run-invoice-agent.sh (cron). Steps per run:
-1. `invoice_wa.py process-replies` - applies Ami's yes/no replies (Reply on the review message, or "אשר 5" / "דחה 5").
+1. `invoice_wa.py process-replies` - applies Ami's yes/no replies (Reply on the review message, or "אשר 5" / "דחה 5"; with exactly one pending item, a standalone one- or two-word כן / לא that is not a Reply to another message also counts).
 2. `invoice_fetch_email.py` (IMAP, app password in /home/ami/.invoice-imap) and `invoice_fetch_whatsapp.py` (WAHA, PDF anywhere, images only in self-chat or with an invoice keyword) drop candidates into inbox/<item>/ with meta.json, body.txt and the attachment files.
 3. `invoice_prep.py` extracts PDF text with pypdf into <file>.pdf.txt; for scanned PDFs with no text it saves the embedded page image as <file>.pdfN.jpg (poppler is not installed, Read cannot render PDFs reliably).
    **This agent (claude -p)**: for every inbox/<item> that has no extraction.json, read meta.json, body.txt, the .pdf.txt files, and only if those have no readable text the .jpg pages or the original image (Read), and write extraction.json. Nothing else. Do not install anything and do not write helper scripts.
@@ -47,6 +47,8 @@ Rules:
 - Variable supplier (3+ invoices): deviation above 25% and above 50 NIS from the same period last year (if it exists) else the median of the last 3.
 - 1-2 invoices on record: deviation above 50% and above 50 NIS from their average.
 - Currency change, credit note or negative amount, amount above 5000, future date, unreadable supplier/amount/date: review.
+- Suppliers listed in `high_amount_exempt` in state/supplier_map.json (currently פאלאס, regular large monthly invoices) skip only the amount-above-5000 check; every other check still applies.
+- Manual runs of invoice_wa.py or invoice_decide.py need the WAHA env first: `eval "$(grep -E '^export (WAHA_URL|WAHA_API_KEY|WAHA_SESSION|NTFY_TOPIC|WAHA_NOWEB_STORE_PATH)=' /home/ami/run-whatsapp-agent.sh)"`, otherwise WAHA returns 401.
 - Usage-based suppliers (list `usage_based` in state/supplier_map.json, currently פנגו, whose amount follows parking duration): no amount-deviation check. They are still held for a new supplier/account_ref, currency change, credit, amount above 5000, future date, unreadable fields, and duplicates.
 - Same supplier + doc type + number, or same date + amount without a number: duplicate, reported and not filed again. A document Ami rejected before is not proposed again.
 
@@ -54,7 +56,7 @@ Rules:
 After filing, `invoice_label.py` adds the existing Gmail label for the supplier (map in /home/ami/invoices/state/supplier_map.json) to the source email, or the root label חשבוניות when the supplier has no label. It never creates labels (it checks the label exists first). Once a record is filed and labeled, the same step also removes the email from the Inbox (archive only: the INBOX label is removed, nothing is deleted, the mail stays in All Mail under its label). Held-for-review emails stay in the Inbox until approved. Switch off with `"archive_filed_from_inbox": false` in state/supplier_map.json. Baseline (old) emails are not touched. Older records are not labeled unless run with --include-old.
 
 ## Approval
-Review messages go to the WhatsApp self-chat with the file attached and a code (#N). Reply on that message with כן / לא, or type "אשר N" / "דחה N". Last reply wins. Approved: filed and added to history (it becomes a new baseline). Rejected: moved to rejected/, not added to history. Unanswered items get one reminder per 24 hours after 20 hours.
+Review messages go to the WhatsApp self-chat with the file attached and a code (#N). Reply on that message with כן / לא, or type "אשר N" / "דחה N". With exactly one pending item, a standalone כן / לא (not a Reply to another message) also applies to it. Free text such as "כן, בדוק שוב" is not understood. Last reply wins. Approved: filed and added to history (it becomes a new baseline). Rejected: moved to rejected/, not added to history. Unanswered items get one reminder per 24 hours after 20 hours.
 
 ## Baseline
 First run: `run-invoice-agent.sh --baseline 90` reads the last 90 days of invoices, files them and builds the history with no review and no notifications, only a one-line summary.
