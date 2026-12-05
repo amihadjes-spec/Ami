@@ -1,5 +1,63 @@
 {
-  "pending_events": [],
+  "pending_events": [
+    {
+      "id": "wa-20261205-dinner-1812",
+      "chat_id": "120363302068553577@g.us",
+      "chat_name": "שאמא לא תגיד שלא אמרנו",
+      "source_message_id": "false_120363302068553577@g.us_3A084FDDD2C470B08E6D_153235927109678@lid",
+      "notification_message_id": "true_153768486285323@lid_3EB0729A94F6E788DCA39A_out",
+      "source": "whatsapp",
+      "action": "create",
+      "detected_at": "2026-12-05T16:30:00+02:00",
+      "event": {
+        "timezone": "Asia/Jerusalem",
+        "all_day": true,
+        "title": "ארוחת ערב משפחתית אחרי טיול הקיבוץ בת״א",
+        "date": "2026-12-18",
+        "note": "שעה טרם ידועה — יעודכן בהמשך"
+      },
+      "has_conflict": false,
+      "status": "awaiting_response"
+    },
+    {
+      "id": "wa-20261205-mila-0101",
+      "chat_id": "120363302068553577@g.us",
+      "chat_name": "שאמא לא תגיד שלא אמרנו",
+      "source_message_id": "false_120363302068553577@g.us_3AA1A4A0977A1A2541BC_49065890963473@lid",
+      "notification_message_id": "true_153768486285323@lid_3EB07CBB0D2DB62FDB1261_out",
+      "source": "whatsapp",
+      "action": "create",
+      "detected_at": "2026-12-05T16:30:00+02:00",
+      "event": {
+        "timezone": "Asia/Jerusalem",
+        "all_day": true,
+        "title": "פנסיון למילה (סופ״ש בגבולות)",
+        "date": "2027-01-01",
+        "end_date": "2027-01-02"
+      },
+      "has_conflict": false,
+      "status": "awaiting_response"
+    },
+    {
+      "id": "wa-20261205-shaybaski-0801",
+      "chat_id": "120363302068553577@g.us",
+      "chat_name": "שאמא לא תגיד שלא אמרנו",
+      "source_message_id": "false_120363302068553577@g.us_3AA1A4A0977A1A2541BC_49065890963473@lid",
+      "notification_message_id": "true_153768486285323@lid_3EB000620FDC9DF79E5587_out",
+      "source": "whatsapp",
+      "action": "create",
+      "detected_at": "2026-12-05T16:30:00+02:00",
+      "event": {
+        "timezone": "Asia/Jerusalem",
+        "all_day": true,
+        "title": "פנסיון לכולם (שי בסקי)",
+        "date": "2027-01-08",
+        "end_date": "2027-01-09"
+      },
+      "has_conflict": false,
+      "status": "awaiting_response"
+    }
+  ],
   "notify_queued": [],
   "issue_reported": [],
   "whatsapp_watermarks": {
@@ -29,7 +87,7 @@
     "120363259136372645@g.us": 1790515404,
     "120363263480185646@g.us": 1790515404,
     "120363280218086249@g.us": 1795877828,
-    "120363302068553577@g.us": 1796364994,
+    "120363302068553577@g.us": 1796480442,
     "120363310960312631@g.us": 1796306065,
     "120363311637787873@g.us": 1796472151,
     "120363326419331714@g.us": 1790515404,
@@ -49,7 +107,7 @@
     "120363404393420920@g.us": 1796275575,
     "120363408378333416@g.us": 1790515404,
     "120363410639310292@g.us": 1790515404,
-    "120363418733302181@g.us": 1796470437,
+    "120363418733302181@g.us": 1796480589,
     "120363419353830700@g.us": 1790515404,
     "120363419595170854@g.us": 1790515404,
     "120363419946766365@g.us": 1793768060,
