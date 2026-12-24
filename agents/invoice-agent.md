@@ -55,6 +55,14 @@ Rules:
 ## Gmail labels
 After filing, `invoice_label.py` adds the existing Gmail label for the supplier (map in /home/ami/invoices/state/supplier_map.json) to the source email, or the root label חשבוניות when the supplier has no label. It never creates labels (it checks the label exists first). Once a record is filed and labeled, the same step also removes the email from the Inbox (archive only: the INBOX label is removed, nothing is deleted, the mail stays in All Mail under its label). Held-for-review emails stay in the Inbox until approved. Switch off with `"archive_filed_from_inbox": false` in state/supplier_map.json. Baseline (old) emails are not touched. Older records are not labeled unless run with --include-old. For WhatsApp-sourced filed invoices, the same step also labels (and archives) the matching `WhatsApp PDF |` mail copy, matched only by MD5 of its PDF attachment against the record's `shas` (the WhatsApp message id in the mail body breaks ties); it marks the record `mail_labeled` so it runs once, skips mails that already carry the label, logs a skip when there is no single certain match, and never ingests the mail as an invoice. `--wa-mail-dry-run` shows the matches read-only.
 
+## Gmail is the archive (filed/ cleanup, since 2026-12-24)
+- After a successful label (IMAP STORE OK) `invoice_label.py` deletes the record's files from filed/ and marks the record `files_purged`. WhatsApp records are purged only after `mail_labeled`. inbox/ and pending/ are never touched.
+- Each run also deletes rejected/ files older than 30 days (REJECTED_KEEP_DAYS).
+- `invoice_label.py --purge-filed-once [--dry-run]`: one-time cleanup, read-only IMAP. Deletes a filed/ file only if its MD5 equals an attachment of the record's own mail and that mail carries a חשבוניות label. Unmatched files (e.g. .txt text extracts of mails without an attachment) stay. Ran 2026-12-24: 87 deleted, 11 .txt kept.
+- The WhatsApp mail search has no upper date bound (the mail copy may be sent later than filing, backfill); the MD5 is the match.
+- `scripts/invoice_state_backup.sh` (cron 03:47): daily copy of state/history.json and state/state.json to /home/ami/backups/invoice-state/, newest 30 of each, under /tmp/invoice-agent.lock.
+- Labels added 2026-12-24: חשבוניות/קהילה (מרכז קהילתי יואב).
+
 ## Approval
 Review messages go to the WhatsApp self-chat with the file attached and a code (#N). Reply on that message with כן / לא, or type "אשר N" / "דחה N". With exactly one pending item, a standalone כן / לא (not a Reply to another message) also applies to it. Free text such as "כן, בדוק שוב" is not understood. Last reply wins. Approved: filed and added to history (it becomes a new baseline). Rejected: moved to rejected/, not added to history. Unanswered items get one reminder per 24 hours after 20 hours.
 

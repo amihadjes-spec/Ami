@@ -3,10 +3,75 @@
 Usage: invoice_label.py [--backfill-ids] [--include-old] [--only-supplier NAME]
  default: label filed email records that have a message_id and no 'labeled' mark (new invoices only).
  --backfill-ids: fill message_id on older records (mailbox untouched); they are marked old and NOT labeled unless --include-old.
+ --wa-mail-dry-run: read-only list of 'WhatsApp PDF |' mail matches.
+ --purge-filed-once [--dry-run]: one-time cleanup of filed/ (read-only IMAP): delete a file only when its MD5
+   equals an attachment of the record's mail and that mail carries a חשבוניות label. Unmatched files stay.
+Gmail is the archive: after a successful label (STORE OK) the record's files are deleted from filed/
+(never inbox/ or pending/) and the record is marked files_purged. WhatsApp records: only after mail_labeled.
+Each run also deletes rejected/ files older than REJECTED_KEEP_DAYS.
 """
 import imaplib, re, sys, json, base64, hashlib, time
 from invoice_common import *
 import invoice_decide as D
+
+REJECTED_KEEP_DAYS = 30
+
+
+def _in_filed(f):
+    p = Path(f).resolve()
+    return FILED.resolve() in p.parents
+
+
+def _rm_empty_dirs(p, root):
+    p, root = Path(p).resolve(), Path(root).resolve()
+    while p != root and root in p.parents:
+        try:
+            p.rmdir()
+        except OSError:
+            return
+        p = p.parent
+
+
+def purge_files(h, res, only=None):
+    """Delete the record's files from filed/ (never inbox/ or pending/). only=set of paths limits it.
+    Marks files_purged when no file of the record is left under filed/."""
+    for f in h.get('files') or []:
+        if not _in_filed(f) or (only is not None and f not in only):
+            continue
+        try:
+            Path(f).unlink()
+            res['files_purged'] = res.get('files_purged', 0) + 1
+            _rm_empty_dirs(Path(f).parent, FILED)
+        except FileNotFoundError:
+            pass
+    if not any(_in_filed(f) and Path(f).exists() for f in h.get('files') or []):
+        h['files_purged'] = time.strftime('%Y-%m-%dT%H:%M:%S')
+
+
+def purge_rejected(res):
+    if not REJECTED.exists():
+        return
+    cut = time.time() - REJECTED_KEEP_DAYS * 86400
+    for p in sorted(REJECTED.rglob('*'), reverse=True):
+        try:
+            if p.is_file() and p.stat().st_mtime < cut:
+                p.unlink()
+                res['rejected_purged'] = res.get('rejected_purged', 0) + 1
+                _rm_empty_dirs(p.parent, REJECTED)
+        except OSError:
+            pass
+
+
+def msg_labels(hdr):
+    m = re.search(r'X-GM-LABELS \((.*?)\)(?: |$|BODY|UID)', hdr)
+    if not m:
+        return set()
+    return {mdec(a or b) for a, b in re.findall(r'"((?:[^"\\]|\\.)*)"|([^\s()"]+)', m.group(1))}
+
+
+def att_md5s(msg):
+    return {hashlib.md5(p.get_payload(decode=True) or b'').hexdigest() for p in msg.walk()
+            if not p.is_multipart() and (p.get_filename() or p.get_content_maintype() not in ('text', 'multipart'))}
 
 
 def menc(s):
@@ -80,8 +145,8 @@ def label_wa_mail(hist, mp, dry):
             res['wa_mail_skipped'].append(f"{h['item_id']}: התווית '{label}' לא קיימת")
             continue
         at = datetime.datetime.strptime(h['at'][:10], '%Y-%m-%d')
-        q = 'subject:"WhatsApp PDF" has:attachment after:%s before:%s' % (
-            (at - datetime.timedelta(days=14)).strftime('%Y/%m/%d'), (at + datetime.timedelta(days=2)).strftime('%Y/%m/%d'))
+        # no upper bound: the mail copy may be forwarded later than filing (backfill); MD5 is the match
+        q = 'subject:"WhatsApp PDF" has:attachment after:%s' % (at - datetime.timedelta(days=14)).strftime('%Y/%m/%d')
         M.literal = q.encode()
         t, d = M.uid('SEARCH', 'CHARSET', 'UTF-8', 'X-GM-RAW')
         hits = []
@@ -109,6 +174,7 @@ def label_wa_mail(hist, mp, dry):
             res['wa_mail_already'] += 1
             if not dry:
                 h['mail_labeled'] = label
+                purge_files(h, res)
             continue
         if dry:
             res.setdefault('wa_mail_would_label', []).append(
@@ -118,14 +184,76 @@ def label_wa_mail(hist, mp, dry):
         if t == 'OK':
             h['mail_labeled'] = label
             res['wa_mail_labeled'] += 1
+            purge_files(h, res)
             if archive:
                 M.uid('STORE', u, '-X-GM-LABELS', '(\\Inbox)')
     M.logout()
     return res
 
 
+def purge_filed_once(hist, dry):
+    """Read-only IMAP. Delete a filed/ file only if its MD5 matches an attachment of the record's own mail
+    and that mail carries a חשבוניות label. Email records: mail by Message-ID. WhatsApp records (mail_labeled
+    only): the 'WhatsApp PDF |' mail whose PDF MD5 is in shas."""
+    import email, datetime
+    res = {'deleted': 0, 'records_purged': 0, 'kept': 0, 'kept_files': [], 'would_delete': 0}
+    M = connect(True)
+    for h in hist:
+        if h['status'] != 'filed' or h.get('files_purged'):
+            continue
+        files = [f for f in h.get('files') or [] if _in_filed(f) and Path(f).exists()]
+        if not files:
+            continue
+        uids = []
+        if h['source'] == 'email' and h.get('message_id'):
+            t, d = M.uid('SEARCH', 'HEADER', 'Message-ID', '"' + h['message_id'].strip('<>') + '"')
+            uids = d[0].split() if t == 'OK' and d and d[0] else []
+        elif h['source'] == 'whatsapp' and h.get('mail_labeled') and h.get('shas'):
+            at = datetime.datetime.strptime(h['at'][:10], '%Y-%m-%d')
+            M.literal = ('subject:"WhatsApp PDF" has:attachment after:%s' % (at - datetime.timedelta(days=14)).strftime('%Y/%m/%d')).encode()
+            t, d = M.uid('SEARCH', 'CHARSET', 'UTF-8', 'X-GM-RAW')
+            uids = d[0].split() if t == 'OK' and d and d[0] else []
+        ok_md5 = set()
+        for u in uids:
+            t, md = M.uid('FETCH', u, '(X-GM-LABELS BODY.PEEK[])')
+            part = next((x for x in md or [] if isinstance(x, tuple)), None)
+            if not part:
+                continue
+            msg = email.message_from_bytes(part[1])
+            if h['source'] == 'whatsapp' and not subj(msg).startswith('WhatsApp PDF |'):
+                continue
+            md5s = att_md5s(msg)
+            if h['source'] == 'whatsapp' and not (set(h['shas']) & md5s):
+                continue
+            if any(l == 'חשבוניות' or l.startswith('חשבוניות/') for l in msg_labels(part[0].decode('utf-8', 'replace'))):
+                ok_md5 |= md5s
+        hit = {f for f in files if hashlib.md5(Path(f).read_bytes()).hexdigest() in ok_md5}
+        for f in files:
+            if f not in hit:
+                res['kept'] += 1
+                res['kept_files'].append(f.replace(str(FILED) + '/', ''))
+        if dry:
+            res['would_delete'] += len(hit)
+            continue
+        if hit:
+            r = {}
+            purge_files(h, r, only=hit)
+            res['deleted'] += r.get('files_purged', 0)
+            res['records_purged'] += bool(h.get('files_purged'))
+    M.logout()
+    orphans = [str(p).replace(str(FILED) + '/', '') for p in FILED.rglob('*') if p.is_file()
+               and str(p) not in {f for h in hist for f in h.get('files') or []}]
+    res['orphans_not_in_history'] = orphans
+    if not dry:
+        save(HIST, hist)
+    return res
+
+
 def main():
     args = sys.argv[1:]
+    if '--purge-filed-once' in args:
+        print(json.dumps(purge_filed_once(load(HIST, []), '--dry-run' in args), ensure_ascii=False))
+        return
     if '--wa-mail-dry-run' in args:  # read-only (EXAMINE): no STORE, no history/state save
         print(json.dumps(label_wa_mail(load(HIST, []), D.supplier_map(), True), ensure_ascii=False))
         return
@@ -177,6 +305,7 @@ def main():
                 if t == 'OK':
                     h['labeled'] = label
                     res['labeled'] += 1
+                    purge_files(h, res)
                 else:
                     continue
             if archive and h.get('labeled') and h.get('labeled') != 'old' and not h.get('archived'):
@@ -191,6 +320,7 @@ def main():
         res.update(wr)
         if wr['wa_mail_labeled'] or wr['wa_mail_already']:
             save(HIST, hist)
+        res['files_purged'] = res.get('files_purged', 0) + wr.get('files_purged', 0)
     except Exception as e:
         res['wa_mail_error'] = str(e)
     st = get_state()
@@ -217,6 +347,7 @@ def main():
                 res['cards_filed'] = res.get('cards_filed', 0) + 1
         M.logout()
         save(STATE, st)
+    purge_rejected(res)
     print(json.dumps(res, ensure_ascii=False))
 
 
