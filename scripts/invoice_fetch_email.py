@@ -51,7 +51,7 @@ def main():
     M = imaplib.IMAP4_SSL('imap.gmail.com')
     M.login(user, pw)
     M.select('"[Gmail]/All Mail"', readonly=True)
-    q = f'(חשבונית OR קבלה OR invoice OR receipt OR "חשבון חוזה") newer_than:{days}d -in:sent -in:drafts -in:spam -in:trash'
+    q = f'(חשבונית OR קבלה OR invoice OR receipt OR "חשבון חוזה") newer_than:{days}d -in:sent -in:drafts -in:spam -in:trash -subject:"WhatsApp PDF"'
     M.literal = q.encode('utf-8')
     typ, data = M.uid('SEARCH', 'CHARSET', 'UTF-8', 'X-GM-RAW')
     uids = data[0].split() if typ == 'OK' and data and data[0] else []
@@ -66,6 +66,8 @@ def main():
         mid = (msg.get('Message-ID') or '').strip()
         if any(dm in (msg.get('From') or '').lower() for dm in CARD_DOMAINS) and re.search(r'חיוב|פירוט', dh(msg.get('Subject'))):
             continue
+        if dh(msg.get('Subject')).startswith('WhatsApp PDF |'):
+            continue  # forwarded by wa-pdf-forward.py; WhatsApp is the source
         if not mid or mid in seen:
             skipped += 1
             continue
