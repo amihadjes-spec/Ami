@@ -1,0 +1,15 @@
+{
+  "_comment": "Chats the WhatsApp event agent ignores completely: no event candidates and no PDF forwarding to Gmail. Their watermark still advances. Read by scripts/waha-poll.mjs and /home/ami/wa-pdf-forward.py. List every id form of the chat (@lid, @c.us, @s.whatsapp.net); @c.us and @s.whatsapp.net are also matched to each other automatically. Find the phone of a lid with GET /api/default/lids/<lid>. To add a chat, add an entry with its ids.",
+  "excluded_chats": [
+    {
+      "name": "@textinstinct",
+      "reason": "AI bot (instinct), not a person: no events, no PDFs",
+      "added": "2026-12-24",
+      "ids": [
+        "23949492670633@lid",
+        "16508702892@c.us",
+        "16508702892@s.whatsapp.net"
+      ]
+    }
+  ]
+}

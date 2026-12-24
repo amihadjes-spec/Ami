@@ -70,6 +70,35 @@ function loadMutedChatIds(path) {
   }
 }
 
+// Chats ignored completely (no event candidates AND no pdfMessages), e.g.
+// AI bots like @textinstinct. Unlike muted_chat_ids (state file, still
+// forwards PDFs), this is a hand-edited config file in the repo:
+// config/whatsapp-excluded-chats.json -> excluded_chats[].ids[]. The
+// watermark still advances. @c.us and @s.whatsapp.net forms of a phone id
+// are expanded to each other. Missing/broken file = nothing excluded (logged).
+// Added 2026-12-24.
+const EXCLUDED_CHATS_FILE =
+  process.env.WA_EXCLUDED_CHATS_FILE ||
+  new URL('../config/whatsapp-excluded-chats.json', import.meta.url).pathname;
+function loadExcludedChatIds(path) {
+  const ids = new Set();
+  try {
+    const raw = JSON.parse(readFileSync(path, 'utf8'));
+    for (const c of Array.isArray(raw.excluded_chats) ? raw.excluded_chats : []) {
+      for (const id of Array.isArray(c && c.ids) ? c.ids : []) {
+        if (typeof id !== 'string' || !id.includes('@')) continue;
+        ids.add(id);
+        const [num, dom] = id.split('@');
+        if (dom === 'c.us') ids.add(`${num}@s.whatsapp.net`);
+        if (dom === 's.whatsapp.net') ids.add(`${num}@c.us`);
+      }
+    }
+  } catch (e) {
+    console.error(`[waha-poll] excluded-chats config not loaded (${path}): ${e && e.message ? e.message : e}`);
+  }
+  return ids;
+}
+
 async function getJson(path, params) {
   const url = new URL(WAHA_URL + path);
   if (params) {
@@ -214,6 +243,8 @@ async function main() {
   const watermarks = loadWatermarks(STATE_FILE);
   const sentNotificationIds = loadSentNotificationIds(STATE_FILE);
   const mutedChatIds = loadMutedChatIds(STATE_FILE);
+  const excludedChatIds = loadExcludedChatIds(EXCLUDED_CHATS_FILE);
+  const excludedChatsSeen = [];
 
   const sessions = await getJson('/api/sessions');
   const session = sessions.find((s) => s.name === WAHA_SESSION);
@@ -287,9 +318,14 @@ async function main() {
 
     const isSelfChat = selfChatIds.has(chatId);
     const isMuted = mutedChatIds.has(chatId);
+    const isExcluded = excludedChatIds.has(chatId);
+    if (isExcluded) excludedChatsSeen.push(chatId);
     let maxTs = 0;
     for (const m of messages) {
       if (typeof m.timestamp === 'number' && m.timestamp > maxTs) maxTs = m.timestamp;
+      // Excluded chat (config/whatsapp-excluded-chats.json): watermark only,
+      // no candidates and no PDFs.
+      if (isExcluded) continue;
 
       // Muted chat (see loadMutedChatIds): watermark still advances above,
       // just never feed its content into candidateMessages.
@@ -428,6 +464,7 @@ async function main() {
     updatedWatermarks,
     paginationCapHits,
     pdfMessages,
+    excludedChatsSeen,
     digestPath,
   }));
 }
