@@ -10,19 +10,46 @@ KW = re.compile(r'חשבונית|קבלה|invoice|receipt|חיוב|לתשלום'
 WA_STATE = Path('/home/ami/Ami/state/whatsapp-event-agent-state.json')
 
 
+def paged(path, n=500):
+    out, off = [], 0
+    while True:
+        b = wa('GET', path, params={'limit': n, 'offset': off}).json() or []
+        out += b
+        if len(b) < n:
+            return out
+        off += n
+
+
 def chat_ids():
-    ids = []
+    # Primary: WAHA API (/chats/overview, paginated; default page is only 20).
+    # Fallback: NOWEB store.sqlite3 (frozen since 2026-07-24), used only if the API fails.
+    store = []
     try:
         db = sqlite3.connect(f'file:{STORE}?mode=ro', uri=True)
-        ids = [r[0] for r in db.execute('SELECT id FROM chats') if r[0]]
+        store = [r[0] for r in db.execute('SELECT id FROM chats') if r[0]]
         db.close()
     except Exception:
         pass
-    if not ids:
-        try:
-            ids = [c['id'] if isinstance(c['id'], str) else c['id'].get('_serialized') for c in wa('GET', f'/api/{SESSION}/chats/overview').json()]
-        except Exception:
-            ids = []
+    try:
+        api = [c['id'] if isinstance(c['id'], str) else c['id'].get('_serialized') for c in paged(f'/api/{SESSION}/chats/overview')]
+    except Exception:
+        api = []
+    if not api:
+        return store
+    # Same contact as @lid (API) vs @s.whatsapp.net/@c.us (store): keep the store id so its watermark still applies.
+    try:
+        pn = {x['lid']: x['pn'].split('@')[0] for x in paged(f'/api/{SESSION}/lids', 5000) if x.get('lid') and x.get('pn')}
+    except Exception:
+        pn = {}
+    known = set(store)
+    by_num = {s.split('@')[0]: s for s in store if s.endswith(('@s.whatsapp.net', '@c.us'))}
+    ids = []
+    for cid in api:
+        if cid and cid not in known:
+            num = pn.get(cid) if cid.endswith('@lid') else (cid.split('@')[0] if cid.endswith('@c.us') else None)
+            cid = by_num.get(num, cid)
+        if cid and cid not in ids:
+            ids.append(cid)
     return ids
 
 
