@@ -8,6 +8,36 @@ from invoice_common import *
 STORE = os.environ.get('WAHA_NOWEB_STORE_PATH', '/home/ami/waha-sessions/noweb/default/store.sqlite3')
 KW = re.compile(r'חשבונית|קבלה|invoice|receipt|חיוב|לתשלום', re.I)
 WA_STATE = Path('/home/ami/Ami/state/whatsapp-event-agent-state.json')
+# Shared with the WhatsApp event agent (waha-poll.mjs, wa-pdf-forward.py): chats skipped completely.
+# Missing/broken file = nothing excluded (error logged to stderr -> agent.log). Added 2026-12-24.
+EXCLUDED_FILE = os.environ.get('WA_EXCLUDED_CHATS_FILE', str(Path(__file__).resolve().parent.parent / 'config' / 'whatsapp-excluded-chats.json'))
+LID_PN = {}  # @lid -> phone number, filled by chat_ids() from /lids
+
+
+def load_excluded():
+    ids = set()
+    try:
+        for c in json.loads(Path(EXCLUDED_FILE).read_text('utf-8')).get('excluded_chats') or []:
+            for i in c.get('ids') or []:
+                if isinstance(i, str) and '@' in i:
+                    ids.add(i)
+                    num, dom = i.split('@', 1)
+                    if dom == 'c.us': ids.add(num + '@s.whatsapp.net')
+                    if dom == 's.whatsapp.net': ids.add(num + '@c.us')
+    except Exception as e:
+        print(f'ERROR: excluded-chats config not loaded ({EXCLUDED_FILE}): {e}', file=sys.stderr)
+    return ids
+
+
+def is_excluded(cid, excluded):
+    if cid in excluded:
+        return True
+    num, _, dom = cid.partition('@')
+    if dom == 'lid' and LID_PN.get(cid):
+        num = LID_PN[cid]
+    elif dom not in ('c.us', 's.whatsapp.net'):
+        return False
+    return f'{num}@c.us' in excluded or f'{num}@s.whatsapp.net' in excluded or any(LID_PN.get(x) == num for x in excluded if x.endswith('@lid'))
 
 
 def paged(path, n=500):
@@ -41,6 +71,7 @@ def chat_ids():
         pn = {x['lid']: x['pn'].split('@')[0] for x in paged(f'/api/{SESSION}/lids', 5000) if x.get('lid') and x.get('pn')}
     except Exception:
         pn = {}
+    LID_PN.update(pn)
     known = set(store)
     by_num = {s.split('@')[0]: s for s in store if s.endswith(('@s.whatsapp.net', '@c.us'))}
     ids = []
@@ -59,12 +90,16 @@ def main():
     me = self_chat_id()
     muted = set((load(WA_STATE, {}) or {}).get('muted_chat_ids', []))
     sent_ids = set(st.get('agent_sent_ids', [])) | set(st.get('notified', {}).keys())
+    excluded = load_excluded()
     ids = chat_ids()
     if me and me not in ids:
         ids.append(me)
     now = int(time.time())
-    added = errors = scanned = 0
+    added = errors = scanned = skipped_excluded = 0
     for cid in ids:
+        if cid != me and is_excluded(cid, excluded):
+            skipped_excluded += 1
+            continue
         if cid in muted or cid.endswith('@newsletter') or cid == 'status@broadcast':
             continue
         wm = st['wa_watermarks'].get(cid, now - days * 86400)
@@ -117,7 +152,7 @@ def main():
             added += 1
         st['wa_watermarks'][cid] = top
     save(STATE, st)
-    print(json.dumps({'ok': True, 'chats_scanned': scanned, 'added': added, 'errors': errors}))
+    print(json.dumps({'ok': True, 'chats_scanned': scanned, 'added': added, 'errors': errors, 'excluded_skipped': skipped_excluded}))
 
 
 if __name__ == '__main__':

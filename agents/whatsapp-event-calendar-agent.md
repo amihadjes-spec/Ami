@@ -52,7 +52,7 @@ Deterministic, no LLM, runs in the wrapper and not in this agent.
 * Difference from `muted_chat_ids` (in state): a muted chat still has its PDFs forwarded, an excluded chat has nothing processed. Do not add excluded chats to `muted_chat_ids`, and never treat an excluded chat as an event source, even when it shows up some other way.
 * Current entry: `@textinstinct` (AI bot instinct): `23949492670633@lid`, `16508702892@c.us`, `16508702892@s.whatsapp.net`.
 * A missing or broken config file means nothing is excluded, and an error goes to the wrapper log (`excluded-chats config not loaded`).
-* The invoice agent (`scripts/invoice_fetch_whatsapp.py`) does not read this file. It skips only `muted_chat_ids`.
+* Two agents read this file: this agent (`waha-poll.mjs` and `wa-pdf-forward.py`) and the invoice agent (`scripts/invoice_fetch_whatsapp.py`, since 2026-12-24). The invoice agent skips excluded chats completely (no scan, and unlike `waha-poll.mjs` it does not advance their watermark). It also maps an `@lid` to its phone via `/lids`, so a chat is excluded under any id form. Same failure rule there: missing/broken file = nothing excluded, `ERROR: excluded-chats config not loaded` in `/home/ami/invoices/state/agent.log`. Adding a chat to the file covers both agents.
 
 ## Event Detection
 
