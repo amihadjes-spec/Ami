@@ -54,8 +54,81 @@ def existing_labels(M):
     return names
 
 
+def subj(msg):
+    from email.header import decode_header, make_header
+    try:
+        return str(make_header(decode_header(msg.get('Subject') or '')))
+    except Exception:
+        return msg.get('Subject') or ''
+
+
+def label_wa_mail(hist, mp, dry):
+    """Label the 'WhatsApp PDF |' copy (from wa-pdf-forward.py) of each filed WhatsApp invoice, once.
+    Match only by MD5 of the PDF attachment == history 'shas'. Never ingests the mail as an invoice."""
+    import email, datetime
+    todo = [h for h in hist if h['source'] == 'whatsapp' and h['status'] == 'filed' and h.get('shas') and not h.get('mail_labeled')]
+    res = {'wa_mail_labeled': 0, 'wa_mail_already': 0, 'wa_mail_skipped': []}
+    if not todo:
+        return res
+    archive = mp.get('archive_filed_from_inbox', True)
+    M = connect(dry)
+    have = existing_labels(M)
+    cache = {}
+    for h in todo:
+        label = mp.get('labels', {}).get(h['supplier']) or mp.get('default_label', 'חשבוניות')
+        if label not in have:
+            res['wa_mail_skipped'].append(f"{h['item_id']}: התווית '{label}' לא קיימת")
+            continue
+        at = datetime.datetime.strptime(h['at'][:10], '%Y-%m-%d')
+        q = 'subject:"WhatsApp PDF" has:attachment after:%s before:%s' % (
+            (at - datetime.timedelta(days=14)).strftime('%Y/%m/%d'), (at + datetime.timedelta(days=2)).strftime('%Y/%m/%d'))
+        M.literal = q.encode()
+        t, d = M.uid('SEARCH', 'CHARSET', 'UTF-8', 'X-GM-RAW')
+        hits = []
+        for u in (d[0].split() if t == 'OK' and d and d[0] else []):
+            if u not in cache:
+                t2, md = M.uid('FETCH', u, '(X-GM-LABELS BODY.PEEK[])')
+                part = next((x for x in md or [] if isinstance(x, tuple)), (b'', b''))
+                msg = email.message_from_bytes(part[1])
+                if not subj(msg).startswith('WhatsApp PDF |'):
+                    cache[u] = None
+                    continue
+                md5s = {hashlib.md5(p.get_payload(decode=True) or b'').hexdigest() for p in msg.walk()
+                        if p.get_content_type() == 'application/pdf' or (p.get_filename() or '').lower().endswith('.pdf')}
+                body = next((p.get_payload(decode=True) or b'' for p in msg.walk() if p.get_content_type() == 'text/plain'), b'').decode('utf-8', 'replace')
+                cache[u] = (md5s, body, part[0].decode('utf-8', 'replace'))
+            if cache[u] and set(h['shas']) & cache[u][0]:
+                hits.append(u)
+        if len(hits) > 1:  # same PDF forwarded twice: keep only the mail naming this WhatsApp message id
+            hits = [u for u in hits if h.get('message_id') and h['message_id'] in cache[u][1]]
+        if len(hits) != 1:
+            res['wa_mail_skipped'].append(f"{h['item_id']}: אין התאמת MD5 ודאית ({len(hits)})")
+            continue
+        u = hits[0]
+        if re.search(r'[ (]"?' + re.escape(menc(label)) + r'"?[ )]', cache[u][2]):
+            res['wa_mail_already'] += 1
+            if not dry:
+                h['mail_labeled'] = label
+            continue
+        if dry:
+            res.setdefault('wa_mail_would_label', []).append(
+                f"{h['item_id']} ({h['supplier']}) -> uid {u.decode()} '{label}' md5={h['shas'][0][:8]} id_in_body={bool(h.get('message_id') and h['message_id'] in cache[u][1])}")
+            continue
+        t, r = M.uid('STORE', u, '+X-GM-LABELS', '("' + menc(label) + '")')
+        if t == 'OK':
+            h['mail_labeled'] = label
+            res['wa_mail_labeled'] += 1
+            if archive:
+                M.uid('STORE', u, '-X-GM-LABELS', '(\\Inbox)')
+    M.logout()
+    return res
+
+
 def main():
     args = sys.argv[1:]
+    if '--wa-mail-dry-run' in args:  # read-only (EXAMINE): no STORE, no history/state save
+        print(json.dumps(label_wa_mail(load(HIST, []), D.supplier_map(), True), ensure_ascii=False))
+        return
     only = args[args.index('--only-supplier') + 1] if '--only-supplier' in args else None
     hist = load(HIST, [])
     mp = D.supplier_map()
@@ -113,6 +186,13 @@ def main():
                     res['archived'] = res.get('archived', 0) + 1
         M.logout()
         save(HIST, hist)
+    try:  # WhatsApp-ingested invoices: label their 'WhatsApp PDF |' mail copy (MD5 match only)
+        wr = label_wa_mail(hist, mp, False)
+        res.update(wr)
+        if wr['wa_mail_labeled'] or wr['wa_mail_already']:
+            save(HIST, hist)
+    except Exception as e:
+        res['wa_mail_error'] = str(e)
     st = get_state()
     if st.get('card_approved'):
         M = connect(False)
