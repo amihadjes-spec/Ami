@@ -227,6 +227,8 @@ async function main() {
   const candidateMessages = [];
   const updatedWatermarks = {};
   const paginationCapHits = [];
+  // PDF attachments for wa-pdf-forward.py (all chats, muted included). Added 2026-12-24.
+  const pdfMessages = [];
 
   // The self-chat's ID is the account's own JID — derived directly from the
   // authenticated session (`GET /api/sessions`), not by matching pushName
@@ -286,6 +288,17 @@ async function main() {
 
       // Muted chat (see loadMutedChatIds): watermark still advances above,
       // just never feed its content into candidateMessages.
+      const md = m._data || {};
+      if (typeof m.timestamp === 'number' && !(watermark && m.timestamp <= watermark) &&
+          m.hasMedia && (md.mimetype || (m.media && m.media.mimetype) || '').toLowerCase() === 'application/pdf') {
+        pdfMessages.push({
+          chatId, chatName, messageId: m.id, timestamp: m.timestamp, fromMe: !!m.fromMe,
+          sender: md.notifyName || m.participant || m.author || m.from || null,
+          filename: md.filename || (m.media && m.media.filename) || null,
+          size: typeof md.size === 'number' ? md.size : null,
+          caption: md.caption || m.body || '',
+        });
+      }
       if (isMuted) continue;
 
       // Defensive client-side re-filter: WAHA's server-side filter.timestamp.gte
@@ -407,6 +420,7 @@ async function main() {
     candidateMessages,
     updatedWatermarks,
     paginationCapHits,
+    pdfMessages,
     digestPath,
   }));
 }
