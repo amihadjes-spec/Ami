@@ -229,6 +229,11 @@ async function main() {
   const paginationCapHits = [];
   // PDF attachments for wa-pdf-forward.py (all chats, muted included). Added 2026-12-24.
   const pdfMessages = [];
+  // The self-chat is listed under both its lid and phone (@s.whatsapp.net/@c.us)
+  // ids, so the same PDF message came back twice. Dedupe by fromMe + the
+  // message's unique id part (true_<chat>_<ID>[_...]). Added 2026-12-24.
+  const pdfSeen = new Set();
+  const pdfKey = (m) => { const p = String(m.id || '').split('_'); return p.length >= 3 ? `${!!m.fromMe}_${p[2]}` : String(m.id); };
 
   // The self-chat's ID is the account's own JID — derived directly from the
   // authenticated session (`GET /api/sessions`), not by matching pushName
@@ -290,7 +295,9 @@ async function main() {
       // just never feed its content into candidateMessages.
       const md = m._data || {};
       if (typeof m.timestamp === 'number' && !(watermark && m.timestamp <= watermark) &&
-          m.hasMedia && (md.mimetype || (m.media && m.media.mimetype) || '').toLowerCase() === 'application/pdf') {
+          m.hasMedia && (md.mimetype || (m.media && m.media.mimetype) || '').toLowerCase() === 'application/pdf' &&
+          !pdfSeen.has(pdfKey(m))) {
+        pdfSeen.add(pdfKey(m));
         pdfMessages.push({
           chatId, chatName, messageId: m.id, timestamp: m.timestamp, fromMe: !!m.fromMe,
           sender: md.notifyName || m.participant || m.author || m.from || null,
