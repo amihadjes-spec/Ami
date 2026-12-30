@@ -6,7 +6,7 @@
 Scan the Gmail inbox, detect emails containing concrete events/meetings (date + time), check for conflicts in the calendar, and **propose** adding the event to the user's calendar—without creating it automatically unless explicit confirmation is given.
 
 ## Trigger
-Since Gmail MCP tools lack an active "new email arrived" webhook, the trigger is implemented via a scheduled hourly poll (cron) to check for unexamined messages. 
+Since Gmail MCP tools lack an active "new email arrived" webhook, the trigger is implemented via a scheduled poll (cron, daily at 08:07, 11:07, 15:07 and 19:07 Israel time) to check for unexamined messages. 
 
 Each execution creates a clean, stateless session. All persistent state is tracked directly via Gmail labels rather than session memory.
 
@@ -56,9 +56,9 @@ The agent manages state using five dedicated Gmail labels (automatically created
 ## Quiet Hours
 **22:00–08:00 (Asia/Jerusalem timezone, not UTC).**
 
-* **Processing Continues:** The hourly cron continues to scan, apply labels, and check conflicts normally during these hours.
+* **Processing Continues:** The regular schedule (08:07, 11:07, 15:07, 19:07) has no runs during these hours; any run that does occur then continues to scan, apply labels, and check conflicts normally.
 * **Delayed Delivery:** Active push notifications/messages to the user are paused. Proposals receive the `Ami/Event-Notify-Queued` label and are held.
-* **Morning Digest:** In the first hourly run after 08:00, the agent collects all threads marked with `Ami/Event-Notify-Queued` and dispatches **a single consolidated digest message** to the user. After sending, the `Ami/Event-Notify-Queued` label is removed.
+* **Morning Digest:** In the first scheduled run after 08:00 (normally 08:07), the agent collects all threads marked with `Ami/Event-Notify-Queued` and dispatches **a single consolidated digest message** to the user. After sending, the `Ami/Event-Notify-Queued` label is removed.
 * **No Exceptions:** Urgent or close-proximity events detected during overnight hours are also held until 08:00. Outside of quiet hours, notifications are dispatched instantly.
 
 ## Confirmation Flow & Event Creation

@@ -8,7 +8,7 @@ Scan incoming WhatsApp messages (via WAHA — a self-hosted WhatsApp HTTP API ru
 
 ## Trigger
 
-WAHA supports webhooks/websockets, but these require a persistently listening process, which conflicts with the current one-shot cron model (a session opens, runs once, and closes). Decision: **pull-based polling**, not push/webhooks. The agent runs on a scheduled trigger (cron, hourly), each run being a fresh, stateless session. All real state lives in `state/whatsapp-event-agent-state.json` in the repo (see "State Storage"), not in conversation memory.
+WAHA supports webhooks/websockets, but these require a persistently listening process, which conflicts with the current one-shot cron model (a session opens, runs once, and closes). Decision: **pull-based polling**, not push/webhooks. The agent runs on a scheduled trigger (cron, daily at 08:23, 10:23, 12:23, 14:23, 16:23, 18:23 and 20:23 Israel time), each run being a fresh, stateless session. All real state lives in `state/whatsapp-event-agent-state.json` in the repo (see "State Storage"), not in conversation memory.
 
 ## Data Source / Polling Loop
 
