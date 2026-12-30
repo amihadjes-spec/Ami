@@ -119,6 +119,12 @@ This means a proposal can be resolved through **either** channel — a reply in 
 ## Deployment & Execution
 Deployed as a scheduled cron task via `claude-code-remote`. The script creates a new session per run and interacts with the Gmail and Google Calendar MCP connectors.
 
+### Gmail Connector (decision 2026-12-30)
+Use the standard connector named **Gmail** only. The private `Ami-Gmail-MPC` connector is retired: it needed its own passphrase and its own Google token, and both had to be renewed separately. When the Gmail sign-in expires, the fix is Reconnect in the Claude connector settings.
+* **Allowed in Gmail:** search, read, list/create labels, add/remove the `Ami/Event-*` labels. **Never** send, reply, forward, create or change drafts, trash or untrash, mark or unmark spam, or delete labels. The standard connector exposes these tools; the private one had no send tools.
+* **Known limit:** the standard connector filters out Spam even with `in:anywhere`, so an invitation that landed in Spam is not detected.
+* **Tools missing or authentication error:** stop and report that no mail was scanned. Do not fall back to another connector.
+
 ### Critical Infrastructure Note — Re-enabling Connectors
 The `create_trigger` and `update_trigger` API endpoints do not expose parameters to declare active MCP connectors. This setting is strictly managed at the routine/session level via the `claude-code-remote` UI. 
 **Whenever a trigger is re-created or overwritten** (e.g., to modify a system prompt), you must manually verify in the UI that the **Gmail** and **Google Calendar** connectors are explicitly enabled for the new trigger, otherwise the routine execution will fail.
