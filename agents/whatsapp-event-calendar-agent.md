@@ -96,6 +96,8 @@ Do not disqualify a message just because it reads as promotional or commercial (
 
 **History**: a first version of this bridge was added 2026-07-13 (commits `0b098ba`, `55583a9`, `9c60744`, `91a2b15`) and sent one real proposal ("פגישה בקפה גרג") that was approved and created a real calendar event. It was removed the next morning (`37e0948`) because it let **two independent channels** — a reply in Gmail (watched by the email agent) and a reply in WhatsApp (watched by this agent) — both resolve the *same* `Ami/Event-Pending` thread, risking a duplicate calendar event or a race between the two. This version closes that gap with an idempotent "already notified" marker and a cross-channel handoff label (below) instead of relying on both sides just hoping the other doesn't also act.
 
+**Gmail connector (decision 2026-12-30)**: use the standard connector named **Gmail** only, never `Ami-Gmail-MPC` (retired), even if it is available. On an authentication error, skip the Gmail bridge for this run and report it; the fix is Reconnect in the Claude connector settings. Never send, reply, forward or draft through this connector, and never trash mail, mark spam or delete labels.
+
 **Detection** (at the start of every Event Detection phase, alongside the normal WAHA scan):
 1. Query Gmail with `label:Ami/Event-Pending` only (positive filter, no negation), then for each returned thread inspect its `labelIds` directly in the response and skip any thread that already has `Ami/Event-Notified-WhatsApp`'s label ID — the second label is the idempotency guard that stops the same thread being proposed again on a later run.
 
