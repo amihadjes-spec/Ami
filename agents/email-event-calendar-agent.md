@@ -6,7 +6,7 @@
 Scan Gmail, detect emails containing concrete events (date + time), check for calendar conflicts, and **propose** adding them. Never create or modify a calendar event without the user's explicit confirmation.
 
 ## Trigger & Execution
-Cloud routine (`claude-code-remote`), daily at 08:07, 11:07, 15:07 and 19:07 Israel time, using the Gmail and Google Calendar connectors. Each run is a new stateless session: all persistent state is in Gmail labels.
+Cloud routine (`claude-code-remote`), daily at 08:07, 12:07, 16:07 and 20:07 Israel time, using the Gmail and Google Calendar connectors. Each run is a new stateless session: all persistent state is in Gmail labels.
 
 * **Act, don't restate.** This is a spec, not a status report. On every run actually call the Gmail tools per "Execution Workflow", then report which threads were checked/suggested/pending and why.
 * **Never ask a question mid-run**: nobody is there to answer and the run hangs. If unsure whether an item qualifies as an event, reminder or renewal, skip it, leave it unlabeled, and note the ambiguity in the final summary. Always finish the run: success, partial success, or a clean "nothing to do".
