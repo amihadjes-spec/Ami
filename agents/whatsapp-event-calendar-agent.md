@@ -33,7 +33,8 @@ At the start of every run:
    a. Communication failure / invalid output → report issue (`issue_key: waha-unreachable`, see "Duplicate Issue Reporting Prevention"), skip event detection this run.
    b. `ok:false` → report issue (`issue_key: waha-session-not-working:{sessionStatus}`), skip event detection this run.
    c. `ok:true` → clear any open `waha-unreachable`/`waha-session-not-working:*` entries from `issue_reported` (the run succeeded), process each item in `candidateMessages[]` per "Event Detection" and "Approval Flow" (as plain text — `chat_id` is WAHA's `from`, `chat_name` is the chat's `name` from `/chats/overview`, falling back to the chat ID itself if `name` hasn't synced yet), and merge `updatedWatermarks` into `whatsapp_watermarks`. If `paginationCapHits[]` is non-empty, report a separate issue per chat (`issue_key: waha-chat-pagination-cap-hit:{chatId}`) — a rare case of one chat exceeding the pagination limit inside `waha-poll.mjs`.
-5. Proceed to "Quiet Hours" to decide on sending notifications, then save and `git commit` + `push` the state.
+5. **Gmail bridge check (MANDATORY on every run, 2026-12-31)** — run it even when `candidateMessages[]` is empty and even when step 4a/4b skipped WhatsApp event detection. Search the standard **Gmail** connector for `label:Ami/Event-Pending` and handle the results per "Gmail-Sourced Proposals (Bridge to Email Agent)". The run summary must always contain exactly one of these lines: `גשר Gmail: נבדק, N תוצאות` (N = threads returned by the search, including 0) or `גשר Gmail: נכשל, <סיבה>`. Never write "נבדק" without an actual search call in this run.
+6. Proceed to "Quiet Hours" to decide on sending notifications, then save and `git commit` + `push` the state.
 
 ## PDF forwarding to Gmail (2026-12-24)
 Deterministic, no LLM, runs in the wrapper and not in this agent.
